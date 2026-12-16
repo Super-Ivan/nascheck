@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>飞牛自检助手</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hd">
+  <div class="hd-in">
+    <div class="hd-l">
+      <span class="mark"><svg viewBox="0 0 24 24"><polyline points="3,12 8,12 10,7 13,17 15,10 17,12 21,12"/></svg></span>
+      <div class="tt">
+        <h1>飞牛自检助手</h1>
+        <p class="sub" id="sub">453Bmini</p>
+      </div>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="load">负载</button>
+      <button class="tab" data-tab="check">自检</button>
+      <button class="tab" data-tab="guard">守护</button>
+    </nav>
+    <button class="icon" id="about" title="这是什么">?</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- 自检 -->
+  <section id="tab-check" class="pane">
+    <div class="bar">
+      <span class="stat" id="stat"></span>
+      <span class="sp"></span>
+      <button class="btn" id="recheck">重新自检</button>
+      <button class="btn solid" id="fixall">一键修复</button>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <!-- 负载 -->
+  <section id="tab-load" class="pane hide">
+    <div class="bar">
+      <span class="stat" id="l-sub">读取中…</span>
+      <span class="sp"></span>
+      <button class="btn" id="l-pause">暂停</button>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-t">负载 <span class="hint">1 / 5 / 15 分钟</span></div>
+        <div class="big" id="l-load">–</div>
+        <div class="kv" id="l-cores"></div>
+      </div>
+      <div class="card">
+        <div class="card-t">CPU</div>
+        <div class="kv" id="l-cpu"></div>
+        <div class="kv" id="l-psi"></div>
+      </div>
+      <div class="card">
+        <div class="card-t">内存 / Swap</div>
+        <div class="kv" id="l-mem"></div>
+      </div>
+      <div class="card">
+        <div class="card-t">应用中心探针</div>
+        <div class="probe" id="l-ac">–</div>
+        <div class="kv" id="l-ac2"></div>
+      </div>
+    </div>
+
+    <div class="card block">
+      <div class="card-t">磁盘</div>
+      <div class="oc-table"><table class="tbl" id="l-disks"></table></div>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <div class="card-t">Top CPU</div>
+        <div class="oc-table"><table class="tbl" id="l-topcpu"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-t">Top 磁盘 I/O</div>
+        <div class="oc-table"><table class="tbl" id="l-topio"></table></div>
+      </div>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <div class="card-t">网络</div>
+        <div class="kv" id="l-net"></div>
+      </div>
+      <div class="card">
+        <div class="card-t">D 状态（等 I/O）</div>
+        <div class="kv" id="l-dstate"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 守护 -->
+  <section id="tab-guard" class="pane hide">
+    <div class="bar">
+      <span class="stat" id="g-sub">应用中心状态</span>
+      <span class="sp"></span>
+      <button class="btn" id="g-restart">重启应用中心</button>
+    </div>
+
+    <div class="card block">
+      <div class="card-t">应用中心 <span class="hint">trim_app_center</span></div>
+      <div class="probe" id="g-status">–</div>
+      <div class="kv" id="g-kv"></div>
+      <div class="kv muted" id="g-th"></div>
+      <div class="run" id="g-run"></div>
+    </div>
+
+    <div class="card block">
+      <div class="card-t">事件日志 <span class="hint">最近 40 条</span></div>
+      <div class="log" id="g-log"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="ft"><div class="ft-in" id="foot"></div></footer>
+
+<div class="dim" id="dim"></div>
+<aside class="sheet" id="sheet">
+  <button class="sheet-x" id="sheetx" title="关闭">✕</button>
+  <div class="sheet-body" id="sheetbody"></div>
+</aside>
+
+<script src="app.js"></script>
+</body>
+</html>

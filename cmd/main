@@ -1,0 +1,86 @@
+#!/bin/bash
+#
+# nascheck 生命周期脚本（start / stop / status）
+# 后端：/usr/bin/python3 <TRIM_APPDEST>/server/nascheck_server.py
+# 以 root 运行（config/privilege: run-as root），以便执行 dkms/modprobe/docker/nsenter 等特权操作。
+#
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+
+PYBIN="/usr/bin/python3"
+SERVER="${TRIM_APPDEST}/server/nascheck_server.py"
+ENGINE_DIR="${TRIM_APPDEST}"
+
+# 端口：优先取 manifest 的 service_port
+PORT="58088"
+MANIFEST_FILE="/var/apps/nascheck/manifest"
+if [ -f "$MANIFEST_FILE" ]; then
+    _p=$(grep -E '^service_port\s*=' "$MANIFEST_FILE" | awk -F '=' '{print $2}' | tr -d ' \r')
+    [ -n "$_p" ] && PORT="$_p"
+fi
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+check_process() {
+    kill -0 "$1" 2>/dev/null
+}
+
+status() {
+    if [ -f "${PID_FILE}" ]; then
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "${pid}"; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 1
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+    log_msg "Starting nascheck backend on 127.0.0.1:${PORT} ..."
+    "${PYBIN}" "${SERVER}" --port "${PORT}" --app-dir "${ENGINE_DIR}" >> "${LOG_FILE}" 2>&1 &
+    printf "%s" "$!" > "${PID_FILE}"
+    return 0
+}
+
+stop_process() {
+    log_msg "Stopping nascheck backend ..."
+    if [ -r "${PID_FILE}" ]; then
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "${pid}"; then
+            kill -TERM "${pid}" 2>/dev/null
+            local count=0
+            while check_process "${pid}" && [ $count -lt 10 ]; do
+                sleep 1
+                count=$((count + 1))
+            done
+            check_process "${pid}" && kill -KILL "${pid}" 2>/dev/null
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 0
+}
+
+case $1 in
+start)
+    start_process
+    ;;
+stop)
+    stop_process
+    ;;
+status)
+    if status; then
+        exit 0
+    else
+        exit 3
+    fi
+    ;;
+*)
+    exit 1
+    ;;
+esac

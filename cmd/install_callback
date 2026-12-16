@@ -1,0 +1,10 @@
+#!/bin/bash
+
+### Called after the user installs the application.
+### 兜底：确保后端脚本与 UI 可执行权限正确。
+
+chmod +x "${TRIM_APPDEST}/server/nascheck_server.py" 2>/dev/null || true
+chmod +x "${TRIM_APPDEST}/ui/index.cgi" 2>/dev/null || true
+mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
+
+exit 0

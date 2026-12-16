@@ -1,0 +1,14 @@
+{
+    ".url": {
+        "nascheck.Application": {
+            "title": "飞牛自检助手",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "http",
+            "url": "/cgi/ThirdParty/nascheck/index.cgi/",
+            "allUsers": false,
+            "width": 1024,
+            "height": 720
+        }
+    }
+}

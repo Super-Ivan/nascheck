@@ -1,0 +1,120 @@
+{
+  "about": {
+    "title": "飞牛自检助手",
+    "intro": "这台 453Bmini 刷飞牛后，风扇控温、旁路由容器、SS 跳板、Lucky 反代、整机备份都做过改造。2026 年 12 月又做了系统盘换 SSD 和数据盘大迁移，卷布局从三卷变成四卷（/ 与 /vol4 在 SSD，/vol1 数据、/vol2 备份、/vol3 冷备）。这些环节大多靠内核版本、容器启动顺序、盘符与设备名这类会在升级、换盘后变化的东西，所以每次动过之后再对一遍。",
+    "how": "每一项都会给出当前实测到的状态和判断。能自动处理的点它右边的「修复」。「一键修复」只动当前异常且能自动修的项，按下面的顺序来，不会去碰正常的服务。备份和存储水位只报状态——重跑一次备份要几个小时，不该由一个按钮替你做决定。",
+    "order": "修复顺序：风扇驱动 → 容器 IPv6 → 宿主互通 → dnsmasq → OpenClash → ssserver → Lucky → 容器 Tailscale。",
+    "note": "说明来自工作区《飞牛折腾记》系列与 2026 年迁移实录（Z:\\dsh\\workspace\\03_2026年nas系统盘数据盘迁移实录），每一项标了出处。"
+  },
+  "items": {
+    "kernel": {
+      "what": "453Bmini 的风扇由主板上的威联通 IT8528 EC 芯片管，需要 qnap8528 这个驱动才能读到转速、写入占位值。驱动用 DKMS 管理，是跟着内核版本编译的——飞牛每换一次内核，旧模块就不再被加载，风扇会退回主板默认逻辑（转得偏慢），CPU 温度通常要高十几度。",
+      "check": "看当前内核的模块目录里有没有 qnap8528.ko、有没有加载进内核、hwmon 里能不能读到 fan1 转速。",
+      "causes": "系统升级换了内核，但没有为新内核重新编译 DKMS。",
+      "fix": "按当前内核重编并安装 DKMS，加载模块，再重启 CoolerControl 让它重新识别风扇。",
+      "docs": ["【1】威联通453bmini刷飞牛：数据盘外接挂载、风扇控温、1、2盘位识别", "【9】番外：威联通453Bmini_风扇驱动控制_交接文档"]
+    },
+    "coolercontrol": {
+      "what": "风扇曲线由 CoolerControl 容器接管，网页在 192.0.2.10:11987。驱动补回来之后，容器要重启一次才会重新识别到风扇，并套用你存的「风扇稳定控制」策略。",
+      "check": "容器是否在运行，以及日志里有没有出现 Successfully applied:: qnap8528。",
+      "causes": "驱动刚补回来但容器还没重启；或驱动没加载，容器根本看不到风扇。",
+      "fix": "docker restart coolercontrol。",
+      "docs": ["【9】番外：威联通453Bmini_风扇驱动控制_交接文档"]
+    },
+    "ipv6_service": {
+      "what": "Docker 默认会在 macvlan 接口上关掉 IPv6。容器需要宿主用一个服务，通过 nsenter 进到容器的网络命名空间把它打开。手机在外网用 SS 连回来、Lucky 的 IPv6 入口，都靠容器有公网 IPv6。",
+      "check": "systemctl is-active iwrt-ip6。",
+      "causes": "开机时 docker 守护进程还没就绪，这个服务只跑一次就失败了（这次升级遇到的就是这个）。",
+      "fix": "重启该服务。它已经改成先等容器起来再执行，最多等 5 分钟。",
+      "docs": ["【5】威联通453bmini刷飞牛：系统升级后自检自愈与故障复盘"]
+    },
+    "container_ipv6": {
+      "what": "容器要拿到一个 240e: 开头的公网 IPv6，手机才能直连进来做 SS 跳板。地址由运营商给的前缀加 SLAAC 自动生成。",
+      "check": "容器 eth0 上有没有 scope global 的 IPv6 地址。",
+      "causes": "上面的 iwrt-ip6 服务没跑；或者宽带运营商的前缀变了，地址跟着变（属正常，但要注意客户端配置）。",
+      "fix": "重启 iwrt-ip6。",
+      "docs": ["【5】威联通453bmini刷飞牛：系统升级后自检自愈与故障复盘"]
+    },
+    "hostlink": {
+      "what": "macvlan 天生就隔离子接口和物理网卡，所以宿主另建了一个 macvlan-proxy 子接口、借用宿主自己的 IP 192.0.2.10/32 当跳板。这里有个坑：它的 arp_ignore 必须是 1。设成 2 时，因为接口是 /32，它会认为容器和自己不在同一子网，从而拒绝回应容器发来的 ARP，结果是时通时不通、ping 大量掉包。",
+      "check": "macvlan-proxy 是否 UP、arp_ignore 是否为 1、宿主和容器两个方向能不能 ping 通。",
+      "causes": "arp_ignore 被设回 2，或 iwrt-shim 服务没起来。",
+      "fix": "把 arp_ignore 改回 1，并重启 iwrt-shim。",
+      "docs": ["归档/【3】威联通453bmini刷飞牛：macvlan 网络下openwrt-ImmortalWrt 容器与飞牛 NAS 宿主机互通修复记录", "2026-07-29-NAS重启恢复-tailscale整合记录"]
+    },
+    "dnsmasq": {
+      "what": "旁路由的 DNS 链是：dnsmasq 把查询转给 clash(127.0.0.1:7874)，国外域名返回一个假 IP（28.0.0.0/8 段），设备拿这个假 IP 去连，透明代理再据假 IP 还原出真实域名、走节点。dnsmasq 一旦没起来，假 IP 就没了，现象是「代理看着在跑，网页就是打不开」。",
+      "check": "iwrt-dnsmasq 服务状态、容器里 53 端口有没有在听、解析 google 是不是回 28.x 的地址。",
+      "causes": "容器里 procd 受 cgroup 限制起不来 dnsmasq，靠宿主的一个服务绕过它直接拉起来；重启后可能没拉起。",
+      "fix": "重启 iwrt-dnsmasq。",
+      "docs": ["【3】威联通453bmini刷飞牛：容器跑ImmortalWrt并部署ss-rust、openclash、lucky", "【9】番外：起docker openwrt之后电脑无法访问google问题修复"]
+    },
+    "openclash": {
+      "what": "OpenClash 负责透明代理。它默认只劫持「经过容器转发」的流量，容器自己发起的出站流量不走这条路，所以要在 nat OUTPUT 链里加上一条把假 IP 段重定向到 clash 的规则，容器自身才能正常出网。",
+      "check": "clash 进程在不在，nat OUTPUT 链里有没有 28.0.0.0/8 的重定向规则。",
+      "causes": "OpenClash 重启后自定义规则没生效。规则已写进它的自定义防火墙脚本，随 OpenClash 启动自动加载。",
+      "fix": "在容器里重启 OpenClash。",
+      "docs": ["【3】威联通453bmini刷飞牛：容器跑ImmortalWrt并部署ss-rust、openclash、lucky", "2026-07-29-NAS重启恢复-tailscale整合记录"]
+    },
+    "ssserver": {
+      "what": "容器里跑着 shadowsocks-rust 服务端（19091 端口，aes-256-gcm）。手机在外网直接连容器的公网 IPv6 的 19091，把这台机器当跳板。",
+      "check": "iwrt-ssserver2 服务状态，以及容器里是否在听 19091。",
+      "causes": "容器重建后 rootfs 里的 ssserver 二进制会丢，靠 iwrt-ssserver2 在容器启动后自动重装并拉起。",
+      "fix": "重启 iwrt-ssserver2。",
+      "docs": ["【3】威联通453bmini刷飞牛：容器跑ImmortalWrt并部署ss-rust、openclash、lucky", "【9】番外待续：ImmortalWrt 容器内 Shadowsocks 服务端：手机经 SS 连回访问国外网站不通的排查记录"]
+    },
+    "lucky": {
+      "what": "Lucky 做 DDNS 更新和反向代理，容器里监听 16601，和公网 IPv6 配合做外部入口。",
+      "check": "iwrt-lucky 服务状态，以及容器里是否在听 16601。",
+      "causes": "容器重建后二进制和 init 脚本会丢，靠 iwrt-lucky 自动恢复；或服务没起来。",
+      "fix": "重启 iwrt-lucky。",
+      "docs": ["【2】威联通453bmini刷飞牛：配置lucky ddns、反代、ssl证书等"]
+    },
+    "container_ts": {
+      "what": "容器里的 Tailscale 负责\"内网 → tailnet\"：局域网里以 192.0.2.20 为网关的设备，访问 100.x 的 tailnet 节点、或远端 192.168.0.x，都要经它转发。所以它必须开着。按分工（2026-08-02 起），它只接收路由、不通告本网段；通告 192.0.2.0/24 的活儿交给宿主那个 Tailscale，避免两边重复、也避免它自己往路由表 52 写本网段造成劫持。另外容器转发到 tailscale0 时做了 SNAT（源伪装成 100.64.0.2），回程才对称。",
+      "check": "容器里 tailscaled 在跑、有 tailscale0 接口、accept_routes 开着、没有通告路由、开机自启在。",
+      "causes": "容器重建或换镜像；被人为停掉或禁用；开机时 /dev/net/tun 还没就绪，tailscaled 起不来（宿主已把 tun 加入开机加载来避免）。",
+      "fix": "启用并启动容器内 tailscale。",
+      "docs": ["2026-07-29-NAS重启恢复-tailscale整合记录", "【5】威联通453bmini刷飞牛：系统升级后自检自愈与故障复盘"]
+    },
+    "host_ts": {
+      "what": "飞牛的 Tailscale App，负责两件事：整机接入 tailnet，以及\"tailnet → 内网\"方向——它通告 192.0.2.0/24 并做 SNAT，让远处节点能回访这个局域网。和容器里那个是一套分工：宿主管进来的，容器管出去的。",
+      "check": "宿主的 tailscaled 进程在不在。",
+      "causes": "飞牛 App 里的 Tailscale 没启动。",
+      "docs": ["2026-07-29-NAS重启恢复-tailscale整合记录"]
+    },
+    "official_backup": {
+      "what": "飞牛自带的「用户数据备份」，每天凌晨 2 点跑一次，把 /vol1 里各用户的文件对照着同步到 /vol2/1000/示例备份/02_用户数据，只保留最新一份。它同步的是「当前状态」，不是时间点——源文件删了，下一次备份后备份里也没有了。要找回昨天删的东西得用快照；要整机搬回去用它。",
+      "check": "读备份服务的库 /usr/trim/var/backup_service/basic_backup.db3，取最近一次任务：要求错误码 0、状态为完成、距现在不到 26 小时。",
+      "causes": "任务被关掉；/vol2 空间不够；目标目录被占用或权限被动过。也有任务在跑但还没写进库的情况。",
+      "fix": "先看应用中心的备份运行记录和 /vol2 用量。任务被停掉就在界面上重新启用。这项不会替你重跑——2.4TB 跑一轮要几个小时，误触发比不触发更麻烦。",
+      "docs": ["2026年nas系统盘数据盘迁移实录 / 03_交接与收尾 / 恢复运行手册-20261207"]
+    },
+    "snapshots": {
+      "what": "/vol1 的 btrfs 快照，每周三、周六早上 5 点各打一次，保留 3 份。和上面的备份不是一回事：快照是文件系统层面的时间点，误删了文件可以整目录回滚，平时几乎不占空间（只存变动的块）。",
+      "check": "读快照库 snapshots.db 的 storage_snapshots：最近一次生成时间在 4 天以内、状态是 success、份数不超过保留策略，并且快照计划处于启用状态。",
+      "causes": "计划被停用；连续两次计划失败（快照时磁盘满、btrfs 报错）；或者有人手动删掉了快照。",
+      "fix": "到存储空间页面看快照计划和最近一次结果。先确认 /vol1 空间与 btrfs 状态正常，再手动补一次。",
+      "docs": ["2026年nas系统盘数据盘迁移实录 / 03_交接与收尾 / 恢复运行手册-20261207"]
+    },
+    "dd_backup": {
+      "what": "自己写的兜底：每周日凌晨 2 点用 dd 把系统盘（EFI + 根分区）和 /vol4 应用卷整盘读成镜像，放到 /vol2/1000/示例备份/镜像备份/，分别保留 3 份和 2 份；同批还有 pg_dumpall 的逻辑导出。官方备份救的是「数据」，dd 救的是「整机」——系统盘整个坏掉、飞牛装不回去时，直接把这个镜像写回去。",
+      "check": "脚本 /usr/local/bin/backup_dd_all.sh 在不在、可不可执行；root crontab 里有没有这条任务；最新的 fnOS_system_* 目录距今不超过 8 天；系统盘和 /vol4 两个镜像目录里都有 SHA256SUMS；pg_dump/latest.sql.gz 存在。",
+      "causes": "换盘或重装后脚本没恢复；cron 被清掉；某次中途失败只留了半个镜像；pg_dump 是手动触发的，久了不跑就会偏旧。",
+      "fix": "cron 缺了就补这一行（root 的 crontab）：0 2 * * 0 /usr/local/bin/backup_dd_all.sh >> /vol2/1000/示例备份/镜像备份/dd_history.log 2>&1 。脚本丢了从 镜像备份/脚本历史版本 取回。这一项只报状态，不会替你跑 68GB 的镜像。",
+      "docs": ["2026年nas系统盘数据盘迁移实录 / 03_交接与收尾 / 恢复运行手册-20261207", "镜像备份 / 飞牛NAS系统备份说明"]
+    },
+    "failed_units": {
+      "what": "列出 systemd 里处于 failed 的服务。已知的良性失败会自动忽略：nut-*（没接 UPS）、pwm-fancontrol（非威联通原厂风扇板，风扇已交给 CoolerControl）、smbftpd。已经禁用掉的遗留服务也会忽略（比如 v1 的 iwrt-ssserver，它指向的旧容器早就删了）。",
+      "check": "systemctl --failed，再排除上面这些。",
+      "docs": ["【5】威联通453bmini刷飞牛：系统升级后自检自愈与故障复盘"]
+    },
+    "disks": {
+      "what": "四个卷加系统盘的水位。迁移后：/ 和 /vol4 在 SSD 上（系统盘 63G，另切 173G 给应用卷），/vol1 是 6T 数据主盘（btrfs），/vol2 是 4T 备份盘（btrfs），/vol3 是 12T 冷备/影视（ext4）。",
+      "check": "df：普通卷到 85% 提醒、95% 判异常；/vol4 是 SSD 应用卷，80% 就提醒——它写满会连带拖慢应用中心、Docker 和数据库。",
+      "causes": "dd 镜像和快照都落在 /vol2，通常它先满；相册和影视增长把 /vol1、/vol3 慢慢顶上去。",
+      "fix": "先看 /vol2 下 镜像备份 有几批、快照有几份，按保留策略清旧的；/vol3 是自己放的影视。清理前确认不是唯一一份备份。",
+      "docs": ["2026年nas系统盘数据盘迁移实录 / 01_总述"]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+appname               = nascheck
+version               = 1.4.1
+display_name          = 飞牛自检助手
+desc                  = <p>飞牛 fnOS 一键自检 / 自愈助手（453Bmini 定制）。</p><p>检查内核风扇驱动(qnap8528)、CoolerControl 策略、容器 IPv6、宿主↔容器互通、dnsmasq/OpenClash/ssserver/Lucky、Tailscale 角色；按 2026-12 迁移后的四卷布局检查存储水位与「官方备份 + 快照 + dd 兜底」三层备份体系，并对可修复项一键修复。</p>
+platform              = x86
+source                = thirdparty
+maintainer            = superivan
+maintainer_url        = https://github.com/Super-Ivan/nascheck
+distributor           = superivan
+os_min_version        = 1.2.0
+desktop_uidir         = ui
+desktop_applaunchname = nascheck.Application
+service_port          = 58088
+checkport             = false
+ctl_stop              = true
+changelog             = 1.4.1: 图标按 fnOS 桌面规范重做（满版 256、圆角 R=72px / 28.1%，与 DSH/FnDepot/迅雷等系统图标一致，不再有透明留白）；1.4.0: 适配 2026-12 存储迁移——备份检查拆成「官方用户数据备份 / Btrfs 快照 / dd 兜底」三项并改为读备份库与快照库，存储水位扩到 / + 四卷（/vol4 SSD 80% 预警），负载页按挂载点反查物理盘、不再写死 sda/sdb；1.3.1: 默认打开「负载」页，标签顺序改为 负载 / 自检 / 守护；1.3.0: 新增「负载」页与应用中心探针、「守护」页（手动重启、事件日志），自检项按大类分组；1.2.0: container_ts 改为期望开启；1.1.1: 重画图标与排版；1.1.0: 极简界面与「?」说明；1.0.2: 仅管理员可见；1.0.1: 修正失败单元误报；1.0.0: 首次发布

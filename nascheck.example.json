@@ -1,0 +1,6 @@
+{
+  "host_ip": "10.47.0.20",
+  "container_ip": "10.47.0.21",
+  "backup_root": "/vol2/1000/示例备份",
+  "image_folder": "镜像备份"
+}

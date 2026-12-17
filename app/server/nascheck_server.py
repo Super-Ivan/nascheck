@@ -16,6 +16,8 @@ dd 兜底」的备份体系检查，不写死盘符。
 """
 import argparse
 import glob
+import ipaddress
+from pathlib import Path
 import json
 import os
 import re
@@ -28,14 +30,36 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CONTAINER = "immortalwrt2"
-HOST_IP = "192.0.2.10"
-CONT_IP = "192.0.2.20"
-
-# ---- 2026-12 存储迁移后的卷与备份格局（不再按盘符硬编码） ----
-BACKUP_ROOT = "/vol2/1000/示例备份"
-DD_DIR = BACKUP_ROOT + "/镜像备份"
+HOST_IP = CONT_IP = BACKUP_ROOT = DD_DIR = DD_CRON_HINT = None
 DD_SCRIPT = "/usr/local/bin/backup_dd_all.sh"
-DD_CRON_HINT = ("0 2 * * 0 %s >> %s/dd_history.log 2>&1" % (DD_SCRIPT, DD_DIR))
+
+
+def site_settings(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+        raise ValueError("请先准备本机配置文件")
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict) or set(cfg) != {"host_ip","container_ip","backup_root","image_folder"}:
+        raise ValueError("本机配置字段不完整")
+    if not all(isinstance(value, str) for value in cfg.values()):
+        raise ValueError("配置值应为字符串")
+    host, peer = (ipaddress.IPv4Address(cfg[k]) for k in ("host_ip", "container_ip"))
+    ranges = [ipaddress.IPv4Network(v) for v in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+    if host == peer or not all(any(ip in net for net in ranges) for ip in (host, peer)):
+        raise ValueError("请核对两端的内网 IPv4 地址")
+    root, folder = cfg["backup_root"], cfg["image_folder"]
+    if (not re.fullmatch(r"/vol[1-9][0-9]*(?:/[\w.-]+)+", root)
+            or not re.fullmatch(r"[\w.-]+", folder)
+            or any(x in (".","..") for x in root.split("/") + [folder])):
+        raise ValueError("请核对备份卷路径与镜像子目录")
+    return str(host), str(peer), root, root + "/" + folder
+
+
+def configure(path):
+    global HOST_IP, CONT_IP, BACKUP_ROOT, DD_DIR, DD_CRON_HINT
+    HOST_IP, CONT_IP, BACKUP_ROOT, DD_DIR = site_settings(path)
+    DD_CRON_HINT = "0 2 * * 0 %s >> %s/dd_history.log 2>&1" % (DD_SCRIPT, DD_DIR)
+
+
 BACKUP_DB = "/usr/trim/var/backup_service/basic_backup.db3"
 
 # 挂载点 -> (用途, warn 阈值, fail 阈值)
@@ -301,7 +325,7 @@ def c_container_ts():
         "运行" if running else "未运行", "有" if has_if else "无",
         "开" if route_all else "关", "有(异常)" if advertising else "无",
         "有" if autostart else "无")
-    return item("container_ts", "容器 Tailscale（LAN 经 3.100 上 tailnet）",
+    return item("container_ts", "容器 Tailscale（LAN 经 %s 上 tailnet）" % CONT_IP,
                 "ok" if ok else "fail", detail, True)
 
 
@@ -1058,7 +1082,12 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--app-dir", default=APP_DIR)
     ap.add_argument("--ui-dir", default="")
+    ap.add_argument("--site", type=Path, default=Path(__file__).resolve().parents[2] / "nascheck.local.json")
     args = ap.parse_args()
+    try:
+        configure(args.site)
+    except (ValueError, OSError):
+        ap.error("未加载有效的本机配置，已停止启动。请核对 --site。")
 
     APP_DIR = args.app_dir
     UI_DIR = args.ui_dir or os.path.join(APP_DIR, "ui")

@@ -42,8 +42,12 @@ start_process() {
     if status; then
         return 0
     fi
+    if [ ! -r "${TRIM_PKGVAR}/nascheck.local.json" ]; then
+        log_msg "Missing nascheck.local.json in application data"
+        return 1
+    fi
     log_msg "Starting nascheck backend on 127.0.0.1:${PORT} ..."
-    "${PYBIN}" "${SERVER}" --port "${PORT}" --app-dir "${ENGINE_DIR}" >> "${LOG_FILE}" 2>&1 &
+    "${PYBIN}" "${SERVER}" --port "${PORT}" --app-dir "${ENGINE_DIR}" --site "${TRIM_PKGVAR}/nascheck.local.json" >> "${LOG_FILE}" 2>&1 &
     printf "%s" "$!" > "${PID_FILE}"
     return 0
 }
